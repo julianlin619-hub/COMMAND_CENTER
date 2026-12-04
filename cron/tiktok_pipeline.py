@@ -51,6 +51,8 @@ from core.database import (
 from core.env_diag import log_env_diagnostics
 from core.text_utils import normalize_tweet_text
 from core.content_sources import fetch_apify_tweets
+# Drops news reactions ("RIP …", breaking news) — see CURRENT_EVENT_RULE.
+from core.tweet_filter import is_current_event_tweet
 from cron._tweet_card_legs import (
     fanout_extra_legs_for_one_tweet,
     instagram_card_format,
@@ -84,7 +86,9 @@ def main():
             "BUFFER_ACCESS_TOKEN",
             "BUFFER_ORG_ID",
         ],
-        optional=["APIFY_TWITTER_HANDLE", "TIKTOK_MIN_LIKES", "TIKTOK_MAX_ITEMS"],
+        # ANTHROPIC_API_KEY powers the current-events filter; without it
+        # the filter falls back to its regex (core/tweet_filter.py).
+        optional=["APIFY_TWITTER_HANDLE", "TIKTOK_MIN_LIKES", "TIKTOK_MAX_ITEMS", "ANTHROPIC_API_KEY"],
     )
 
     twitter_handle = os.environ.get("APIFY_TWITTER_HANDLE", "AlexHormozi")
@@ -138,6 +142,19 @@ def main():
         normalized = normalize_tweet_text(tweet["text"])
         if post_caption_exists("facebook", normalized):
             logger.debug("Skipping duplicate (facebook): %s...", normalized[:50])
+            continue
+        # Skip tweets about current events (operator rule). This pathway has
+        # no time window — it takes ANY recent tweet over the likes bar, and
+        # news reactions are exactly the tweets that spike in likes — so
+        # without this an "RIP …" tweet becomes a quote card on every leg.
+        # A judge error skips the tweet rather than risking it; it is still
+        # un-deduped, so tomorrow's run will try it again.
+        try:
+            if is_current_event_tweet(tweet["text"]):
+                logger.info("Skipping current-event tweet: %s...", normalized[:50])
+                continue
+        except Exception as filter_err:
+            logger.warning("Current-events check failed — skipping tweet: %s", filter_err)
             continue
         tweet["normalized"] = normalized
         new_tweets.append(tweet)

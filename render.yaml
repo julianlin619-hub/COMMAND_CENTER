@@ -114,6 +114,10 @@ services:
       # optional — 'off' (default, Alex LinkedIn leg paused) | 'on'.
       - key: LINKEDIN_ALEX_LEG
         sync: false
+      # Current-events tweet filter (core/tweet_filter.py). Missing -> the
+      # filter falls back to its regex and only catches "RIP"-style tributes.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 
   - type: cron
     name: tweet-reel-bank
@@ -197,6 +201,10 @@ services:
         sync: false
       - key: SOLO_DRY_RUN  # optional — "1" = pick + render only, no send
         sync: false
+      # Current-events tweet filter (core/tweet_filter.py). Missing -> the
+      # filter falls back to its regex and only catches "RIP"-style tributes.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 
   - type: cron
     name: instagram-carousel
@@ -263,6 +271,10 @@ services:
       # NULL embeddings and a later run with the key self-heals them.
       - key: OPENAI_API_KEY
         sync: false
+      # Current-events tweet filter (core/tweet_filter.py). Missing -> the
+      # filter falls back to its regex and only catches "RIP"-style tributes.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 
   - type: cron
     name: leila-threads
@@ -280,6 +292,10 @@ services:
       - key: APIFY_API_KEY
         sync: false
       - key: APIFY_LEILA_TWITTER_HANDLE  # optional — defaults to LeilaHormozi
+        sync: false
+      # Current-events tweet filter (core/tweet_filter.py). Missing -> the
+      # filter falls back to its regex and only catches "RIP"-style tributes.
+      - key: ANTHROPIC_API_KEY
         sync: false
 
   - type: cron

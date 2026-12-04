@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 
 import anthropic
@@ -139,6 +140,31 @@ def _regex_reject(text: str) -> str | None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Current-events rule (shared by every tweet pipeline)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Operator rule (Dec 2026): tweets that react to something happening in the
+# news right now must never enter the automation. The example that triggered
+# it: "RIP Warren Buffett. End of an era. You will be missed." Fine on X the
+# day it was written — but our pipelines re-publish tweets days, months or
+# years later (the bank is drawn from at random forever), and a condolence
+# post resurfacing next spring is embarrassing at best.
+#
+# The definition lives here ONCE and is spliced into every LLM prompt that
+# judges tweets (the Leila LinkedIn judge below, the Threads bank reviewer in
+# core/bank_post_reviewer.py, and the dedicated classifier at the bottom of
+# this file) so the pipelines can't drift apart on what "current event" means.
+CURRENT_EVENT_RULE = """**Reacts to a current / recent real-world event** — the post only makes sense in the days around a specific news moment: someone's death or a tribute ("RIP …", "End of an era", "you will be missed"), breaking news, an election or political development, a disaster or tragedy, a market crash or rally happening "right now", a sports result, a company's news of the week, or a viral controversy. Ask: "would this still read naturally if it were posted a year from now?" If no, reject.
+   This is NOT about naming famous people or old events. Evergreen lessons that quote or reference them stay: "One of my favorite Warren Buffett quotes: …" or "In 2008 everyone who kept buying got rich" are fine."""
+
+# Cheap pre-check that needs no API key: an all-caps "RIP" / "R.I.P." or a
+# spelled-out "rest in peace" is a tribute post essentially every time.
+# "RIP" is matched case-SENSITIVELY on purpose so the verb in "rip the
+# band-aid off" doesn't trip it.
+_TRIBUTE_RE = re.compile(r"\bRIP\b|\bR\.I\.P\b|\b[Rr]est in peace\b")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Stage 2 — Claude semantic judge
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -159,6 +185,7 @@ REJECT if the tweet is any of:
 3. **A caption for an image or screenshot that isn't carrying over** — phrases like "look at this", "see below", "👇", or text that's clearly pointing at something the LinkedIn viewer won't see.
 4. **A retweet body without the RT @ prefix** — content that's quoting someone else's words rather than being Leila's own writing.
 5. **A back-and-forth quote-tweet snippet** — text that only makes sense paired with the tweet it's quoting.
+6. """ + CURRENT_EVENT_RULE + """
 
 ## Examples
 
@@ -172,6 +199,7 @@ REJECT — `{"keep": false, "reason": "<tag>"}`:
 - "yes this is exactly what I mean" → `reply`
 - "look at this 👇" → `caption`
 - "@founderhabits said it best — 'the best founders treat every hire like it's their first'" → `quoting_others`
+- "RIP Warren Buffett. End of an era. You will be missed." → `current_event`
 
 ## Output format
 
@@ -192,8 +220,13 @@ def _llm_judge(
     text: str,
     *,
     client: anthropic.Anthropic,
+    system: str = _SYSTEM_PROMPT,
 ) -> tuple[bool, str]:
     """Ask Claude whether `text` reads as a clean standalone tweet.
+
+    `system` defaults to the Leila quote-card judge; the current-events
+    classifier below passes its own prompt and reuses everything else
+    (model, JSON schema, parsing) so there is one LLM call shape to maintain.
 
     Returns (keep, reason_tag). Raises on SDK error, malformed JSON, or
     missing schema fields — the caller decides whether to skip or retry.
@@ -203,7 +236,7 @@ def _llm_judge(
         model="claude-sonnet-4-6",
         max_tokens=128,
         thinking={"type": "disabled"},
-        system=_SYSTEM_PROMPT,
+        system=system,
         messages=[{"role": "user", "content": text}],
         output_config={"format": {"type": "json_schema", "schema": _OUTPUT_SCHEMA}},
     )
@@ -234,7 +267,7 @@ def is_postable_tweet(
 
     Stage 2 — Claude semantic judge. Only reached when regex passes. The
     LLM tags survivors with `complete` (keep) or one of `fragment`,
-    `reply`, `caption`, `quoting_others`, `rejected` (drop).
+    `reply`, `caption`, `quoting_others`, `current_event`, `rejected` (drop).
 
     Pass `client` to inject a mock in tests. In production we lazily
     construct an `anthropic.Anthropic()` which reads `ANTHROPIC_API_KEY`
@@ -249,3 +282,74 @@ def is_postable_tweet(
         client = anthropic.Anthropic()
 
     return _llm_judge(text, client=client)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Current-events classifier (for pipelines with no other LLM stage)
+# ─────────────────────────────────────────────────────────────────────────────
+
+_CURRENT_EVENT_PROMPT = """You screen tweets from business creators (Alex and Leila Hormozi) before an automation re-publishes them on other social platforms — sometimes the same day, often months or years later.
+
+Your only job: decide whether the tweet is evergreen, or whether it is tied to a news moment and will read as stale or tone-deaf later.
+
+Return JSON: `{"keep": boolean, "reason": "short_tag"}`.
+
+REJECT — `{"keep": false, "reason": "current_event"}` — if the tweet:
+
+- """ + CURRENT_EVENT_RULE + """
+
+KEEP — `{"keep": true, "reason": "evergreen"}` — everything else. Do NOT judge quality, completeness, tone or profanity; other filters handle those. When a tweet is general business / life advice with no news hook, keep it.
+
+## Examples
+
+REJECT:
+- "RIP Warren Buffett. End of an era. You will be missed."
+- "Crazy to watch the market drop 8% this morning. Stay calm."
+- "Congrats to the Chiefs. What a game."
+- "Whatever you think of last night's election result, get back to work."
+
+KEEP:
+- "One of my favorite practical Warren Buffett quotes: you can't make a baby in one month by getting nine women pregnant."
+- "Charlie Munger and Warren Buffett's health enabled the compounding of their wealth."
+- "Recessions are when fortunes are made. Keep advertising when everyone else stops."
+- "The reason it's hard isn't because it's actually hard, but because you thought it would be easy."
+
+Return a single JSON object with `keep` (boolean) and `reason` (short snake_case tag). No prose, no explanation, no other fields."""
+
+
+def is_current_event_tweet(
+    text: str,
+    *,
+    client: anthropic.Anthropic | None = None,
+) -> bool:
+    """True if `text` reacts to a current/recent event and must not be reused.
+
+    Called by every pipeline that takes tweets in WITHOUT already running
+    one of the LLM judges above: the daily bank sync (so newsy tweets never
+    enter tweet_bank and can't resurface later), the Threads crossposts,
+    the tweet-card fan-out, and the Instagram solo post.
+
+    Stage 1 — `_TRIBUTE_RE`, no network call.
+    Stage 2 — Claude, with `_CURRENT_EVENT_PROMPT`.
+
+    Missing ANTHROPIC_API_KEY: several of those crons ran without an
+    Anthropic key before this rule existed, so rather than have a missing
+    key silently stop a whole pipeline from posting, we log a warning and
+    fall back to the regex alone. Once the key IS set, SDK errors propagate
+    like the other judges — callers catch and skip the tweet, so a flaky
+    API can't let a newsy tweet through.
+    """
+    if _TRIBUTE_RE.search(text):
+        return True
+
+    if client is None:
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            logger.warning(
+                "ANTHROPIC_API_KEY not set — current-events check is regex-only "
+                "for this run (set the key on this cron service to enable it)"
+            )
+            return False
+        client = anthropic.Anthropic()
+
+    keep, _reason = _llm_judge(text, client=client, system=_CURRENT_EVENT_PROMPT)
+    return not keep

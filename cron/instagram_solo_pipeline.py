@@ -86,7 +86,7 @@ from core.env_diag import log_env_diagnostics
 from core.media import build_proxy_url
 from core.models import Post
 from core.text_utils import normalize_tweet_text
-from core.tweet_filter import is_retweet
+from core.tweet_filter import is_current_event_tweet, is_retweet
 from cron._tweet_card_legs import BUFFER_CAPTION, _is_unique_violation
 from cron.instagram_carousel_pipeline import (
     _fetch_carousel_history,
@@ -182,7 +182,11 @@ def _pick_solo_breakouts(
         what keeps a tweet that stays viral for all 72 hours of the window
         from shipping again on the next run, because each solo post stores
         the full tweet text as its caption,
-      - not a fingerprint-duplicate of a breakout picked earlier this run.
+      - not a fingerprint-duplicate of a breakout picked earlier this run,
+      - not a reaction to a current event ("RIP …", breaking news) — those
+        are the tweets most likely to clear the likes bar, and the post
+        goes out up to a day later at 6 PM. Checked last so it only costs
+        an LLM call for tweets that survived every free gate.
 
     Returns dicts of {'tweet_id', 'text', 'normalized', 'favorite_count'},
     keeping Apify's newest-first order. The caller decides which ONE of
@@ -204,6 +208,14 @@ def _pick_solo_breakouts(
         if tweet_id in used_tweet_ids:
             continue
         if post_caption_exists("instagram", normalized):
+            continue
+        try:
+            if is_current_event_tweet(text):
+                logger.info("Skipping current-event tweet %s", tweet_id)
+                continue
+        except Exception as filter_err:
+            # Judge error -> skip to be safe; the bank fallback still ships.
+            logger.warning("Current-events check failed — skipping tweet %s: %s", tweet_id, filter_err)
             continue
         seen_fps.add(fp)
         picked.append({

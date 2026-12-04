@@ -27,6 +27,10 @@ import re
 
 import anthropic
 
+# One shared definition of "reacts to a current event" for every tweet
+# pipeline — see the comment on CURRENT_EVENT_RULE in core/tweet_filter.py.
+from core.tweet_filter import CURRENT_EVENT_RULE
+
 logger = logging.getLogger(__name__)
 
 
@@ -77,7 +81,7 @@ def _regex_reject(text: str) -> str | None:
 # Stage 2 — Claude semantic judge
 # ─────────────────────────────────────────────────────────────────────────────
 
-_SYSTEM_PROMPT = """You review text scraped from tweets that is about to be posted on Threads (Meta's Instagram-based Twitter alternative). Your job is a *completeness* sanity check — not style, grammar, or brand fit.
+_SYSTEM_PROMPT = """You review text scraped from tweets that is about to be posted on Threads (Meta's Instagram-based Twitter alternative). Your job is a *completeness and timelessness* sanity check — not style, grammar, or brand fit.
 
 The post will appear as a standalone Threads post with NO replies and NO thread context. The audience sees only this one text block.
 
@@ -94,6 +98,7 @@ REJECT if the post:
 3. **Is clearly the intro hook of a multi-tweet thread** — starts a story or list and then stops, expecting the reader to keep scrolling to replies that don't exist.
 4. **Is a dangling fragment** — starts mid-sentence, or the only sentence references "it" / "this" / "that" / "them" with no antecedent in the post itself.
 5. **Is a reply-style response** — answers a question, agrees with someone, or reacts to something the reader can't see ("yes exactly", "this is so true", "that's what I said").
+6. """ + CURRENT_EVENT_RULE + """ Bank posts are old tweets picked at random, so a news reaction is always stale by the time it gets here.
 
 ## Examples
 
@@ -109,6 +114,7 @@ REJECT — {"keep": false, "reason": "<tag>"}:
 - "See the thread below for the full breakdown" → "points_offscreen"
 - "and that's why it always fails" → "fragment"
 - "yes this is exactly what I was talking about" → "reply"
+- "RIP Warren Buffett. End of an era. You will be missed." → "current_event"
 
 ## Output format
 

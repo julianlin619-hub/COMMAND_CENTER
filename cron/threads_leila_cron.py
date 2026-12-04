@@ -34,6 +34,9 @@ from core.database import (
 from core.env_diag import log_env_diagnostics
 from core.models import Post
 from core.scheduler import process_due_posts
+
+# Drops news reactions ("RIP …", breaking news) — see CURRENT_EVENT_RULE.
+from core.tweet_filter import is_current_event_tweet
 from platforms.threads import Threads
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -136,6 +139,16 @@ def main():
                 )
                 continue
             if post_caption_exists("threads_leila", tweet["text"]):
+                continue
+            # Skip tweets about current events (operator rule). After the
+            # dedup lookup so already-posted tweets don't cost an LLM call;
+            # a judge error skips the tweet rather than risking it.
+            try:
+                if is_current_event_tweet(tweet["text"]):
+                    logger.info("Skipping current-event tweet %s", tweet.get("id", "?"))
+                    continue
+            except Exception as filter_err:
+                logger.warning("Current-events check failed — skipping tweet: %s", filter_err)
                 continue
             post = Post(platform="threads_leila", caption=tweet["text"], status="scheduled")
             post_id = insert_post(post)

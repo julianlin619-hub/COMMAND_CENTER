@@ -35,7 +35,9 @@ from core.content_sources import add_tweets_to_bank, fetch_apify_tweets, select_
 from core.bank_post_reviewer import is_postable_bank_post
 # Cheap regex check: skips Apify-scraped retweets (the "RT @handle:" prefix)
 # so we don't repost someone else's retweeted content to Threads.
-from core.tweet_filter import is_retweet
+# is_current_event_tweet drops news reactions ("RIP …", breaking news) that
+# would read as stale or tone-deaf once reposted.
+from core.tweet_filter import is_current_event_tweet, is_retweet
 # Database helpers for tracking cron runs and storing data
 from core.database import (
     insert_post,
@@ -76,6 +78,10 @@ def main():
             "APIFY_API_KEY",
             "APIFY_TWITTER_HANDLE",
             "CONTENT_BANK_COUNT",
+            # LLM judges: the bank-post reviewer and the current-events
+            # filter (core/tweet_filter.py). Missing -> bank posts are all
+            # skipped and the current-events filter is regex-only.
+            "ANTHROPIC_API_KEY",
             # Embeds new bank rows as they're scraped (add_tweets_to_bank).
             # Missing -> rows land with NULL embeddings and a later run
             # with the key self-heals them.
@@ -113,6 +119,7 @@ def main():
             logger.warning("Bank sync failed (non-fatal): %s", bank_err)
 
         apify_skipped_retweets = 0
+        apify_skipped_current_events = 0
         for tweet in tweets:
             # Skip retweets — we don't want to repost someone else's retweeted
             # content to Threads. Apify returns these with an "RT @handle:"
@@ -124,6 +131,19 @@ def main():
                 continue
             if post_caption_exists("threads", tweet["text"]):
                 continue
+            # Skip tweets about current events (operator rule — see
+            # CURRENT_EVENT_RULE in core/tweet_filter.py). Checked after the
+            # dedup lookup so already-posted tweets don't cost an LLM call.
+            # On a judge error we skip the tweet rather than risk it.
+            try:
+                if is_current_event_tweet(tweet["text"]):
+                    apify_skipped_current_events += 1
+                    logger.info("Skipping current-event tweet: %.80s…", tweet["text"])
+                    continue
+            except Exception as filter_err:
+                apify_skipped_current_events += 1
+                logger.warning("Current-events check failed — skipping tweet: %s", filter_err)
+                continue
             post = Post(platform="threads", caption=tweet["text"], status="scheduled")
             post_id = insert_post(post)
             insert_schedule(post_id, now)
@@ -131,8 +151,8 @@ def main():
 
         log_cron_finish(run_id, status="success", posts_processed=apify_sourced)
         logger.info(
-            "Apify sourcing complete: %d new posts (%d retweets skipped)",
-            apify_sourced, apify_skipped_retweets,
+            "Apify sourcing complete: %d new posts (%d retweets, %d current-event tweets skipped)",
+            apify_sourced, apify_skipped_retweets, apify_skipped_current_events,
         )
     except Exception as e:
         logger.error("Apify sourcing failed: %s", e, exc_info=True)

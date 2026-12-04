@@ -461,6 +461,10 @@ def add_tweets_to_bank(tweets: list[dict]) -> int:
     Per-tweet behaviour:
       - retweets ("RT @…"), replies (leading "@"), and empty texts are
         skipped — the bank has never contained them;
+      - NEW tweets that react to a current event ("RIP …", breaking news —
+        see is_current_event_tweet) are skipped too. The bank is drawn from
+        at random forever, so a news reaction banked today would resurface
+        months later on Threads / IG / Pinterest;
       - a tweet already in the bank gets its favorite_count refreshed when
         the new count is higher (a <24h-old tweet's likes are still
         climbing, and the same tweet is re-fetched on several consecutive
@@ -473,7 +477,7 @@ def add_tweets_to_bank(tweets: list[dict]) -> int:
         gracefully instead of dropping tweets.
     """
     from core.database import get_client
-    from core.tweet_filter import is_retweet
+    from core.tweet_filter import is_current_event_tweet, is_retweet
 
     candidates = []
     seen_ids: set[str] = set()
@@ -514,7 +518,23 @@ def add_tweets_to_bank(tweets: list[dict]) -> int:
                 {"favorite_count": c["favorite_count"]}
             ).eq("tweet_id", c["tweet_id"]).execute()
 
-    new_rows = [c for c in candidates if c["tweet_id"] not in existing]
+    # Current-events gate, applied only to rows about to be inserted (rows
+    # already in the bank were judged when they came in, so this costs at
+    # most one LLM call per genuinely new tweet). If the judge errors we
+    # skip the tweet — keeping the bank clean matters more than one missed
+    # row, same "skip to be safe" policy as the other tweet filters.
+    new_rows = []
+    for c in candidates:
+        if c["tweet_id"] in existing:
+            continue
+        try:
+            if is_current_event_tweet(c["text"]):
+                logger.info("Bank sync: skipping current-event tweet: %.80s…", c["text"])
+                continue
+        except Exception as e:
+            logger.warning("Bank sync: current-events check failed — skipping tweet: %s", e)
+            continue
+        new_rows.append(c)
     embeddings: list | None = None
     if new_rows and os.environ.get("OPENAI_API_KEY"):
         try:

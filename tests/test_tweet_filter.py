@@ -13,7 +13,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.tweet_filter import contains_profanity, is_postable_tweet, is_retweet
+from core.tweet_filter import (
+    CURRENT_EVENT_RULE,
+    contains_profanity,
+    is_current_event_tweet,
+    is_postable_tweet,
+    is_retweet,
+)
 
 
 def _mock_client_returning(text: str) -> MagicMock:
@@ -265,3 +271,68 @@ class TestLLMStage:
         client = _mock_client_returning('{"reason": "complete"}')
         with pytest.raises(KeyError):
             is_postable_tweet(self._CLEAN_TWEET, client=client)
+
+
+class TestCurrentEventTweet:
+    """is_current_event_tweet — the operator's "no tweets about recent
+    events" rule. Regex stage first (no client), then the mocked LLM."""
+
+    _EVERGREEN = "Your goals get easier to accomplish when you become harder to distract."
+
+    def test_rip_tribute_caught_by_regex_without_llm(self):
+        """The tweet that triggered the rule. Must be caught with no API
+        call, so it's blocked even on crons that have no Anthropic key."""
+        client = MagicMock()
+        assert is_current_event_tweet(
+            "RIP Warren Buffett. End of an era. You will be missed.", client=client
+        ) is True
+        client.messages.create.assert_not_called()
+
+    def test_rest_in_peace_caught_by_regex(self):
+        client = MagicMock()
+        assert is_current_event_tweet("Rest in peace to a legend.", client=client) is True
+        client.messages.create.assert_not_called()
+
+    def test_lowercase_rip_verb_is_not_a_tribute(self):
+        """"rip the band-aid off" must reach the LLM, not be regex-rejected."""
+        client = _mock_client_returning('{"keep": true, "reason": "evergreen"}')
+        assert is_current_event_tweet(
+            "Just rip the band-aid off and have the hard conversation.", client=client
+        ) is False
+        client.messages.create.assert_called_once()
+
+    def test_llm_flags_news_reaction(self):
+        client = _mock_client_returning('{"keep": false, "reason": "current_event"}')
+        assert is_current_event_tweet(
+            "Crazy to watch the market drop 8% this morning. Stay calm.", client=client
+        ) is True
+
+    def test_llm_keeps_evergreen(self):
+        client = _mock_client_returning('{"keep": true, "reason": "evergreen"}')
+        assert is_current_event_tweet(self._EVERGREEN, client=client) is False
+
+    def test_uses_current_event_prompt_not_the_leila_judge(self):
+        client = _mock_client_returning('{"keep": true, "reason": "evergreen"}')
+        is_current_event_tweet(self._EVERGREEN, client=client)
+        system = client.messages.create.call_args.kwargs["system"]
+        assert "evergreen" in system
+        assert CURRENT_EVENT_RULE in system
+
+    def test_missing_api_key_falls_back_to_regex_only(self, monkeypatch):
+        """No key -> don't raise (that would make callers skip EVERY tweet
+        and silently stop pipelines that never needed a key before)."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        assert is_current_event_tweet(self._EVERGREEN) is False
+
+    def test_sdk_error_propagates(self):
+        client = MagicMock()
+        client.messages.create.side_effect = RuntimeError("boom")
+        with pytest.raises(RuntimeError, match="boom"):
+            is_current_event_tweet(self._EVERGREEN, client=client)
+
+    def test_rule_is_in_both_existing_judges(self):
+        """One definition, spliced into every prompt that judges tweets."""
+        from core import bank_post_reviewer, tweet_filter
+
+        assert CURRENT_EVENT_RULE in tweet_filter._SYSTEM_PROMPT
+        assert CURRENT_EVENT_RULE in bank_post_reviewer._SYSTEM_PROMPT
