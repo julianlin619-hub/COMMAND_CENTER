@@ -36,7 +36,8 @@ export type PlatformId =
   | "linkedin"
   | "threads"
   | "facebook"
-  | "pinterest";
+  | "pinterest"
+  | "substack";
 
 export interface FormatPlatform {
   id: PlatformId;
@@ -378,6 +379,20 @@ export const FORMATS: Format[] = [
     subgroup: "creation",
     platforms: [{ id: "x", name: "X" }],
     href: "/tweet-extractor",
+  },
+  {
+    // Substack Notes — cron/substack_cron.py (daily 10:00 UTC) queues three
+    // tweets with >= 6000 likes from the tweet_bank table on the Substack
+    // Buffer channel, which posts them at 6am / 12pm / 6pm Pacific.
+    id: "substack-notes",
+    name: "Substack Notes",
+    subtitle: "3 top tweets daily",
+    category: "written",
+    status: "live",
+    creator: "alex",
+    platforms: [{ id: "substack", name: "Substack" }],
+    href: "/substack",
+    healthPlatforms: ["substack"],
   },
   // ──────────────────────────── Leila ────────────────────────────
   // Wraps Leila's two existing crons as-is (linkedin-leila-cron at 11:45

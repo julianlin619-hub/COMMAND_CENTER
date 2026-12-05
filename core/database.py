@@ -528,6 +528,23 @@ def list_post_captions(platform: str) -> set[str]:
     return captions
 
 
+def list_post_statuses_since(platform: str, since: datetime) -> list[str]:
+    """Return the status of every post for a platform created at/after `since`.
+
+    Used by the Substack cron to know how many of today's posts already exist.
+    A day's volume is a handful of rows, so no pagination is needed.
+    """
+    result = (
+        get_client()
+        .table("posts")
+        .select("status")
+        .eq("platform", platform)
+        .gte("created_at", since.isoformat())
+        .execute()
+    )
+    return [row["status"] for row in result.data or []]
+
+
 def post_caption_exists(platform: str, caption: str) -> bool:
     """Check if a post with this exact caption already exists for a platform.
 

@@ -35,6 +35,7 @@ const PLATFORM_INITIALS: Record<string, string> = {
   facebook: "FB",
   threads: "TH",
   pinterest: "PN",
+  substack: "SS",
 };
 
 // Status → pill token mapping. We drive the pill colors entirely off the

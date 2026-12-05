@@ -1,4 +1,5 @@
 import { FaYoutube, FaInstagram, FaTiktok, FaLinkedinIn, FaFacebookF, FaThreads, FaPinterestP } from "react-icons/fa6";
+import { SiSubstack } from "react-icons/si";
 
 /* Single-accent rule: every platform icon renders in terracotta so the
    dashboard reads as one coherent surface instead of a rainbow of brand
@@ -16,6 +17,7 @@ const PLATFORM_ICONS: Record<string, { icon: React.ComponentType<{ className?: s
   facebook: { icon: FaFacebookF, color: ACCENT },
   threads: { icon: FaThreads, color: ACCENT },
   pinterest: { icon: FaPinterestP, color: ACCENT },
+  substack: { icon: SiSubstack, color: ACCENT },
 };
 
 export function PlatformIcon({ platform, className }: { platform: string; className?: string }) {
