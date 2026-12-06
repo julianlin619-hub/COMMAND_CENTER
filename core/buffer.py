@@ -318,7 +318,7 @@ def get_pinterest_board_service_id(
 
 
 def send_to_buffer(
-    channel_id: str, caption: str, media_url: str | list[str],
+    channel_id: str, caption: str, media_url: str | list[str] | None,
     media_type: str = "video",
     facebook_post_type: str | None = None,
     instagram_post_type: str | None = None,
@@ -341,7 +341,8 @@ def send_to_buffer(
             list of URLs for a multi-image post. Multiple image URLs on an
             Instagram channel become ONE carousel post — Buffer's assets
             input is already a list, one entry per media file. All existing
-            single-media callers keep passing a plain string.
+            single-media callers keep passing a plain string. None means a
+            text-only post (used by the Substack adapter).
         media_type: 'video' or 'image' — determines Buffer asset format.
             Applies to every URL in a list (a carousel is all images).
         youtube: Optional YouTube publisher metadata block (title, categoryId,
@@ -382,8 +383,11 @@ def send_to_buffer(
     # (e.g. `[{"image": {"url": …}}]`). Migrated from the legacy object shape
     # ({"images": [...]}) per Buffer's 2026-05-25 API change. The carousel
     # pipeline passes a list of URLs, which maps 1:1 onto that list shape.
-    urls = [media_url] if isinstance(media_url, str) else list(media_url)
-    if not urls:
+    if media_url is None:
+        urls = []  # text-only post
+    else:
+        urls = [media_url] if isinstance(media_url, str) else list(media_url)
+    if media_url is not None and not urls:
         raise ValueError("send_to_buffer requires at least one media URL")
     asset_key = "image" if media_type == "image" else "video"
     assets = [{asset_key: {"url": u}} for u in urls]
@@ -416,7 +420,7 @@ def send_to_buffer(
         "schedulingType": "automatic",
         "mode": "addToQueue",
         "text": truncate_caption(caption, caption_limit or TIKTOK_CAPTION_LIMIT),
-        "assets": assets,
+        "assets": assets,  # empty list = text-only (Buffer's own default)
     }
     if metadata:
         post_input["metadata"] = metadata

@@ -55,6 +55,9 @@ class Post(BaseModel):
         # 1080×1080 PNG as a pin via Buffer, with the tweet text as the pin
         # description. Added in migration 20260808120000_pinterest_enum.sql.
         "pinterest",
+        # Substack Notes — three high-performing bank tweets a day via Buffer
+        # (cron/substack_cron.py). Added in 20261205120000_substack_enum.sql.
+        "substack",
     ]
     # The ID the platform gives back after publishing (e.g. a YouTube video ID).
     # None until the post is actually published.

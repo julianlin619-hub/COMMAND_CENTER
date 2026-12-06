@@ -519,6 +519,7 @@ NEW FORMAT IDEAS
       { name: "X" },
       { name: "Threads", isRepost: true },
       { name: "YT Community" },
+      { name: "Substack", isRepost: true },
     ],
   },
 ];

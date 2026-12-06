@@ -312,3 +312,28 @@ services:
       # in env_diag). Set the value in the Render dashboard for this service.
       - key: ANTHROPIC_API_KEY
         sync: false
+
+  - type: cron
+    name: substack-notes
+    runtime: python
+    buildCommand: pip install -r requirements.txt && pip install -e .
+    startCommand: python -m cron.substack_cron
+    # Queues 3 bank tweets (>= SUBSTACK_MIN_LIKES) on the Substack Buffer
+    # channel, whose posting times are 6am / 12pm / 6pm Pacific.
+    # 10:00 UTC = 2am PST / 3am PDT — before the first slot all year.
+    schedule: "0 10 * * *"
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: BUFFER_ACCESS_TOKEN
+        sync: false
+      # Completeness review (core.bank_post_reviewer). Missing -> every
+      # tweet is skipped and the run fails.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SUBSTACK_MIN_LIKES  # optional — default 6000
+        sync: false
+      - key: SUBSTACK_DRY_RUN  # optional — "1" = pick only, no send
+        sync: false

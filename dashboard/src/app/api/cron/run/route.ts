@@ -36,6 +36,7 @@ const CRON_MODULES: Record<string, string> = {
   "tiktok-pipeline": "cron.tiktok_pipeline",
   "tiktok-bank-pipeline": "cron.tiktok_bank_pipeline",
   "linkedin-leila-cron": "cron.linkedin_leila_cron",
+  "substack-cron": "cron.substack_cron",
 };
 
 export async function POST(request: Request) {

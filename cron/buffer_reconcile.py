@@ -48,6 +48,7 @@ from core.database import (
 from core.env_diag import log_env_diagnostics
 from core.media import build_proxy_url
 from core.models import Post
+from platforms.substack import Substack
 from platforms.threads import Threads
 
 
@@ -75,10 +76,12 @@ RECONCILE_BATCH_LIMIT = 40
 # Scheduler-path adapters that publish via Buffer. Their posts are text-only and
 # rebuilt deterministically from the row, so reconcile re-sends by re-running the
 # adapter (which knows the Threads mutation) rather than via send_to_buffer.
-# Both Threads and Threads_Leila use the Threads adapter on different channels.
+# Both Threads and Threads_Leila use the Threads adapter on different channels;
+# Substack has its own text-only adapter.
 _SCHEDULER_BUFFER_ADAPTERS = {
     "threads": Threads,
     "threads_leila": Threads,
+    "substack": Substack,
 }
 
 
