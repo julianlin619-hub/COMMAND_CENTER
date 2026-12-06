@@ -337,3 +337,34 @@ services:
         sync: false
       - key: SUBSTACK_DRY_RUN  # optional — "1" = pick only, no send
         sync: false
+
+  - type: cron
+    name: pinterest-bank
+    runtime: python
+    buildCommand: pip install -r requirements.txt && pip install -e .
+    startCommand: python -m cron.pinterest_bank_cron
+    # Pins 5 never-pinned bank tweets (>= PINTEREST_MIN_LIKES, most-liked
+    # first) to the Pinterest board via Buffer. Renders its cards through
+    # the dashboard, so it runs after the other render crons (11:00-11:45)
+    # to avoid competing for the dashboard's node-canvas memory.
+    schedule: "0 12 * * *"  # Daily at 12:00 UTC = 5:00 AM PDT
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: BUFFER_ACCESS_TOKEN
+        sync: false
+      - key: BUFFER_ORG_ID
+        sync: false
+      # Calls /api/content-gen/generate on the dashboard for the 1080x1080 PNG.
+      - key: DASHBOARD_URL
+        value: https://command-center-drnj.onrender.com
+      - key: CRON_SECRET
+        sync: false
+      - key: PINTEREST_MIN_LIKES  # optional — default 4000
+        sync: false
+      - key: PINTEREST_BOARD_NAME  # optional — default "Business Tactics"
+        sync: false
+      - key: PINTEREST_DRY_RUN  # optional — "1" = pick only, no render/send
+        sync: false
